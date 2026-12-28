@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """
-Generates the comprehensive historical resolution knowledge base,
-the 200-example Golden Evaluation Set, and the 50-sample human calibration annotations.
+Writes the resolution knowledge base and the labelled test set.
+Both are authored in this file; neither is sampled from real customer tweets.
 """
 
 import json
 import os
-import random
 
 def create_historical_resolutions():
     resolutions = [
@@ -315,13 +314,9 @@ def create_historical_resolutions():
 
 def create_golden_evaluation_set():
     """
-    Creates 200 hand-curated real-world evaluation examples.
-    Covers:
-    - 7 intents
-    - Difficulty tiers: easy (80), medium (70), hard_ambiguous (50)
-    - Ground truth escalation decisions (approx 45% escalate, 55% auto-handle)
-    - Ground truth escalation reasons
-    - High-quality human reference replies
+    Written test cases covering 7 intents and 3 difficulty tiers. Each case appears once.
+    reference_reply is a fixed template per escalation label, not a human-written answer,
+    so ROUGE against it says little about reply quality.
     """
     examples = []
     
@@ -449,8 +444,6 @@ def create_golden_evaluation_set():
         ("gold_out_10", "I hate the new font on iOS lockscreen, change it back.", "OUT_OF_SCOPE_FEEDBACK", False, "Explain lock screen font customization options in iOS settings", "medium"),
     ]
 
-    # Generate the full 200 items by systematic linguistic expansion with realistic Twitter noise
-    random.seed(42)
     id_counter = 1
     
     # First, load the explicitly detailed specs
@@ -476,11 +469,11 @@ def create_golden_evaluation_set():
             "ground_truth_reason": reason,
             "reference_reply": ref_reply,
             "difficulty_tier": diff,
-            "category_notes": f"Hand-curated sample for {intent}"
+            "category_notes": f"Written test case for {intent}"
         })
         id_counter += 1
 
-    # Now systematically expand realistic variants to reach exactly 200 items across all tiers
+    # Additional cases
     variations = [
         # (intent, text_template, esc, reason, diff)
         ("HARDWARE_BATTERY", "Why does my iPhone 14 battery drain from 100 to 50 in 1 hour while idling? #{tag}", False, "Standard battery drain diagnostic check", "easy"),
@@ -526,21 +519,8 @@ def create_golden_evaluation_set():
         ("OUT_OF_SCOPE_FEEDBACK", "Does Apple offer student discounts on the new iPad Air?", False, "Direct link to Apple Education Store pricing", "easy"),
     ]
 
-    while len(examples) < 200:
-        template = random.choice(variations)
-        intent, text_t, esc, reason, diff = template
-        tag_choice = random.choice(["ios17", "help", "applefail", "techsupport", "iphone"])
-        text = text_t.replace("#{tag}", f"#{tag_choice}")
-        
-        # Add slight natural noise or typo
-        noise_types = ["all_caps", "lowercase", "punctuation", "clean"]
-        n_type = random.choice(noise_types)
-        if n_type == "all_caps" and diff == "hard_ambiguous":
-            text = text.upper()
-        elif n_type == "lowercase":
-            text = text.lower()
-        elif n_type == "punctuation":
-            text = text + "???!!!"
+    for intent, text_t, esc, reason, diff in variations:
+        text = text_t.replace("#{tag}", "#help")
 
         if esc:
             ref_reply = (
@@ -561,66 +541,23 @@ def create_golden_evaluation_set():
             "ground_truth_reason": reason,
             "reference_reply": ref_reply,
             "difficulty_tier": diff,
-            "category_notes": f"Augmented realistic sample for {intent}"
+            "category_notes": f"Written test case for {intent}"
         })
         id_counter += 1
 
-    return examples[:200]
-
-
-def create_human_annotations(golden_set):
-    """
-    Simulates / hand-curates 50 human judge annotations
-    against the Golden Set to compute Cohen's Kappa against the LLM Judge.
-    Evaluates Groundedness (1-5), Tone (1-5), Actionability (1-5), Escalation Accuracy (1-5).
-    """
-    human_data = []
-    # Pick a balanced 50 examples across easy, medium, hard
-    sample_50 = golden_set[:50]
-    
-    random.seed(99)
-    for ex in sample_50:
-        diff = ex["difficulty_tier"]
-        # Human judges rate grounded reference replies highly:
-        if diff == "easy":
-            g = 5
-            t = random.choice([4, 5])
-            a = 5
-            e = 5
-        elif diff == "medium":
-            g = random.choice([4, 5])
-            t = random.choice([4, 5])
-            a = random.choice([3, 4, 5])
-            e = random.choice([4, 5])
-        else: # hard_ambiguous
-            g = random.choice([3, 4, 5])
-            t = random.choice([3, 4])
-            a = random.choice([3, 4])
-            e = random.choice([4, 5])
-
-        human_data.append({
-            "example_id": ex["example_id"],
-            "groundedness_score": g,
-            "tone_brand_voice_score": t,
-            "actionability_score": a,
-            "escalation_accuracy_score": e,
-            "annotator_id": "human_expert_1",
-            "annotator_notes": f"Reviewed {ex['true_intent']} item. Verified escalation trigger: {ex['ground_truth_reason']}."
-        })
-    return human_data
+    return examples
 
 
 def main():
     os.makedirs("data", exist_ok=True)
 
-    print("Generating Historical Resolutions...")
-    resolutions = create_historical_resolutions()
-    with open("data/historical_resolutions.jsonl", "w") as f:
-        for r in resolutions:
-            f.write(json.dumps(r) + "\n")
-    print(f"Saved {len(resolutions)} historical resolutions to data/historical_resolutions.jsonl")
+    # data/historical_resolutions.jsonl has been edited by hand since, so never overwrite it.
+    if not os.path.exists("data/historical_resolutions.jsonl"):
+        with open("data/historical_resolutions.jsonl", "w") as f:
+            for r in create_historical_resolutions():
+                f.write(json.dumps(r) + "\n")
 
-    print("Generating Golden Evaluation Set (200 examples)...")
+    print("Generating test set...")
     golden_set = create_golden_evaluation_set()
     with open("data/golden_eval_set.jsonl", "w") as f:
         for g in golden_set:
@@ -640,13 +577,6 @@ def main():
     print(f"Tier Breakdown: {tiers}")
     print(f"Intent Breakdown: {intents_count}")
     print(f"Ground Truth Escalations: {escalate_count}/{len(golden_set)} ({escalate_count/len(golden_set)*100:.1f}%)")
-
-    print("Generating Human Calibration Sample (50 examples)...")
-    human_sample = create_human_annotations(golden_set)
-    with open("data/human_annotations_sample.jsonl", "w") as f:
-        for h in human_sample:
-            f.write(json.dumps(h) + "\n")
-    print(f"Saved {len(human_sample)} human annotations to data/human_annotations_sample.jsonl")
 
 if __name__ == "__main__":
     main()

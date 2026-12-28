@@ -22,6 +22,10 @@ def load_env():
 
 load_env()
 
+class LLMError(RuntimeError):
+    """Raised by complete_json. Unlike generate_chat, it never falls back silently."""
+
+
 class LLMClient:
     def __init__(self):
         load_env()
@@ -125,3 +129,47 @@ class LLMClient:
             return None
         return None
 
+    def judge_model(self) -> str:
+        default = "gemini-2.5-flash" if self.provider == "gemini" else "gpt-4o-mini"
+        return os.environ.get("JUDGE_MODEL") or default
+
+    def complete_json(self, system_prompt: str, user_message: str, timeout: int = 60) -> Dict[str, Any]:
+        """One temperature-0 call that must return a JSON object. Raises LLMError on any failure."""
+        if self.provider == "gemini":
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.judge_model()}:generateContent"
+            headers = {"x-goog-api-key": self.gemini_key}
+            payload = {
+                "systemInstruction": {"parts": [{"text": system_prompt}]},
+                "contents": [{"role": "user", "parts": [{"text": user_message}]}],
+                "generationConfig": {"temperature": 0, "maxOutputTokens": 4000, "responseMimeType": "application/json"},
+            }
+        elif self.provider == "openai":
+            url = "https://api.openai.com/v1/chat/completions"
+            headers = {"Authorization": f"Bearer {self.openai_key}"}
+            payload = {
+                "model": self.judge_model(),
+                "messages": [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_message}],
+                "temperature": 0,
+                "response_format": {"type": "json_object"},
+            }
+        else:
+            raise LLMError("No API key set. Add GEMINI_API_KEY or OPENAI_API_KEY to .env")
+
+        req = urllib.request.Request(
+            url, data=json.dumps(payload).encode("utf-8"), headers={**headers, "Content-Type": "application/json"}
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            if self.provider == "gemini":
+                text = "".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"])
+            else:
+                text = data["choices"][0]["message"]["content"]
+            result = json.loads(text)
+        except urllib.error.HTTPError as e:
+            raise LLMError(f"HTTP {e.code} from {self.provider}") from e
+        except (OSError, KeyError, IndexError, TypeError, ValueError) as e:
+            raise LLMError(f"Bad response from {self.provider}: {type(e).__name__}") from e
+        if not isinstance(result, dict):
+            raise LLMError("Model did not return a JSON object")
+        return result

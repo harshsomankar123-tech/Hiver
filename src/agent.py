@@ -22,11 +22,12 @@ GUIDELINES:
 """
 
 class SupportAgent:
-    def __init__(self, data_path: str = "data/historical_resolutions.jsonl"):
+    def __init__(self, data_path: str = "data/historical_resolutions.jsonl", use_llm: bool = True):
         self.classifier = IntentClassifier()
         self.retriever = ResolutionRetriever(data_path=data_path)
         self.escalation_engine = EscalationEngine()
         self.llm_client = LLMClient()
+        self.use_llm = use_llm
 
     def respond(self, tweet_id: str, tweet_text: str, conversation_history: Optional[List[Dict[str, str]]] = None) -> AgentResponse:
         start_time = time.perf_counter()
@@ -53,7 +54,7 @@ class SupportAgent:
 
         # Step 4: Generate Reply (Use Live Gemini LLM if configured!)
         draft_reply = None
-        if self.llm_client.is_configured():
+        if self.use_llm and self.llm_client.is_configured():
             context_docs = ""
             if top_res:
                 context_docs = f"Relevant Official Resolution: {top_res.brand_reply}\nOfficial Link: {top_res.official_link or 'None'}"
@@ -65,7 +66,9 @@ class SupportAgent:
                 context_docs=context_docs
             )
 
-        # Fallback to local rule engine if LLM is unavailable or offline
+        # Fallback to local rule engine if LLM is unavailable or offline.
+        # reply_source records which path ran, so evals never mix the two unnoticed.
+        reply_source = "llm" if draft_reply else "template"
         if not draft_reply:
             draft_reply = self._generate_fallback(
                 tweet_text=tweet_text,
@@ -82,7 +85,8 @@ class SupportAgent:
             draft_reply=draft_reply,
             escalation_verdict=escalation,
             retrieved_resolutions=[r.resolution_id for r, _ in retrieved],
-            processing_time_ms=elapsed_ms
+            processing_time_ms=elapsed_ms,
+            reply_source=reply_source
         )
 
     def _generate_fallback(

@@ -35,7 +35,7 @@ flowchart TD
     end
 
     subgraph ESCALATION["4. Operational Escalation Engine"]
-        D --> G{"Escalation Evaluator\n- Safety Hazard?\n- Security / Hack?\n- Low Confidence (< 0.40)?\n- Legal / Fraud?"}
+        D --> G{"Escalation Evaluator\n- Safety Hazard?\n- Security / Hack?\n- Low Confidence (< 0.65)?\n- Legal / Fraud?"}
         F --> G
         G -- Yes --> H["Escalate to Human Specialist\nVerdict: True\nTrigger Reason Tagged"]
         G -- No --> I["Auto-Handle by AI Agent\nVerdict: False"]
@@ -51,7 +51,7 @@ flowchart TD
     end
 
     subgraph VERIFICATION["6. Guardrail Verification & Output"]
-        K --> N["Response Guardrail Check\n- Character Limit (280 chars / length bounds)\n- Official URL Verification\n- Anti-Hallucination Constraints"]
+        K --> N["Structured output"]
         L --> N
         M --> N
         N --> O["Structured AgentResponse JSON\n- intent_result\n- draft_reply\n- escalation_verdict\n- retrieved_resolutions\n- processing_time_ms"]
@@ -84,8 +84,8 @@ When no API keys are provided or when the upstream API is unreachable:
 
 * **Zero External Dependencies**: Operates entirely on Python 3 standard library modules (`json`, `re`, `math`, `time`).
 * **Sub-Millisecond Execution**: Processes classification, retrieval, and synthesis in approximately `0.5 ms` per request.
-* **Guaranteed Grounding**: Pulls verified historical resolutions directly from the curated corpus (`data/historical_resolutions.jsonl`), appending verified official documentation links.
-* **Deterministic Safety**: Always produces verified escalation copy for high-risk categories (battery swelling, active account compromise, financial disputes).
+* **Grounding**: Pulls resolutions directly from the resolution file (`data/historical_resolutions.jsonl`), adding the link stored with each one.
+* **Deterministic Safety**: Uses fixed escalation replies for high-risk categories (battery swelling, active account compromise, financial disputes).
 
 ---
 
@@ -94,14 +94,15 @@ When no API keys are provided or when the upstream API is unreachable:
 | Module | File Path | Primary Function |
 | :--- | :--- | :--- |
 | **Data Contracts** | `src/models.py` | Defines immutable data structures: `CustomerTweet`, `IntentResult`, `EscalationVerdict`, `HistoricalResolution`, and `AgentResponse`. |
-| **Intent Classifier** | `src/classifier.py` | Multi-class intent classifier mapping inputs to 8 distinct categories (`BATTERY_HEALTH`, `TECHNICAL_GLITCH`, `ACCOUNT_ACCESS`, `DEVICE_COMPATIBILITY`, `SHIPPING_ORDER`, `BILLING_PAYMENT`, `FEATURE_REQUEST`, `PHYSICAL_DAMAGE`). |
-| **BM25 Retriever** | `src/retriever.py` | In-process Okapi BM25 ranking algorithm with intent filtering, indexing 150+ verified brand resolutions without external vector database dependencies. |
-| **Escalation Engine** | `src/escalation.py` | Multi-stage safety guardrail evaluating physical hazards, security breaches, low retrieval relevance (< 0.40), and compliance risks. |
+| **Intent Classifier** | `src/classifier.py` | Multi-class intent classifier mapping inputs to the 7 intents defined in `src/config.py`. |
+| **BM25 Retriever** | `src/retriever.py` | In-process Okapi BM25 ranking algorithm with intent filtering, indexing 51 written resolutions without external vector database dependencies. |
+| **Escalation Engine** | `src/escalation.py` | Multi-stage safety guardrail evaluating physical hazards, security breaches, low intent confidence (< 0.65), and compliance risks. |
 | **Unified LLM Client** | `src/llm_client.py` | Multi-provider client supporting Gemini 2.5 Flash and OpenAI GPT-4o-mini via native HTTP with automatic fallback. |
 | **Agent Orchestrator** | `src/agent.py` | End-to-end coordinator chaining classification, retrieval, escalation decisions, and dual-mode reply synthesis. |
 | **Evaluation Suite** | `src/evaluator.py` | Computes Intent Macro F1, Escalation F1, Precision, Recall, False-Auto Rate (FAR), and ROUGE-L across test datasets. |
-| **LLM Judge** | `src/judge.py` | 4-dimensional evaluation rubric scoring Accuracy, Empathy, Completeness, and Groundedness on a 1.0 to 5.0 scale. |
-| **Human Calibration** | `src/human_study.py` | Validates inter-rater reliability between human annotations and the automated judge using Cohen's Kappa (kappa) and Pearson correlation (r). |
+| **LLM Judge** | `src/judge.py` | Sends replies to a real model and scores groundedness, tone and actionability from 1 to 5. |
+| **Rule Checks** | `src/rule_checks.py` | Keyword-based reply checks. Not an LLM. |
+| **Human Agreement** | `src/human_study.py` | Compares a person's ratings with the LLM judge using Cohen's kappa and Pearson r. |
 
 ---
 
@@ -133,7 +134,7 @@ If neither key is specified, the system automatically runs in Mode B (Offline Lo
    ```bash
    python3 run_eval.py
    ```
-   Executes the full 200-sample golden benchmark, comparing baseline models against the proposed agent.
+   Runs all 142 test cases, comparing the baselines with the agent. Offline unless you pass `--live`.
 
 3. **Unit Test Suite**:
    ```bash

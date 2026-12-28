@@ -14,7 +14,7 @@ class TestSupportAgent(unittest.TestCase):
         self.clf = IntentClassifier()
         self.retriever = ResolutionRetriever()
         self.escalation_engine = EscalationEngine()
-        self.agent = SupportAgent()
+        self.agent = SupportAgent(use_llm=False)
 
     def test_intent_classification(self):
         res1 = self.clf.classify("My iPhone 15 battery drains from 100 to 10% in two hours.")

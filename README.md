@@ -1,10 +1,12 @@
-# Production-Grade AI Customer Support Agent & Rigorous Evaluation Pipeline
+# AI Customer Support Agent & Evaluation Pipeline
 
-An end-to-end AI customer support agent for **`@AppleSupport`** on Twitter/X that turns noisy real-world customer tweets into structured, grounded, and safe customer support resolutions.
+An end-to-end AI customer support agent for **`@AppleSupport`** on Twitter/X that classifies a customer message, retrieves a matching resolution, drafts a reply, and decides whether to hand off to a human.
+
+The test cases and resolutions were written for this project. They are not real customer data or official Apple content.
 
 ---
 
-## Quickstart: Reproduce Headline Results in < 15 Seconds
+## Quickstart
 
 The entire core evaluation pipeline runs out-of-the-box using the **Python standard library** with zero heavy server or API key requirements.
 
@@ -28,23 +30,33 @@ python3 -m unittest discover -s tests -v
 
 ---
 
-## Headline Benchmark Results
+## Results
 
-Evaluated across the **200 hand-curated Golden Evaluation Set** (51.5% Easy, 30.0% Medium, 18.5% Hard/Ambiguous):
+142 written test cases (48% easy, 32% medium, 20% hard). Full output: [data/results_summary.md](data/results_summary.md).
 
-| Model | Intent Macro F1 | Escalation F1 | False-Auto Rate | ROUGE-L | LLM Judge (1-5) | Latency |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Baseline 0 (Trivial Canned)** | 0.049 | 0.000 | 100.0% | 0.318 | 3.64 / 5.0 | 0.01 ms |
-| **Baseline 1 (Simple Zero-Shot)** | 0.566 | 0.000 | 100.0% | 0.115 | 3.57 / 5.0 | 0.01 ms |
-| **Proposed Support Agent (RAG)** | **0.847** | **0.446** | **60.9%** | **0.158** | **4.56 / 5.0** | **0.55 ms** |
+| System | Intent macro F1 | Intent accuracy | Escalation precision | Escalation recall | Escalation F1 | Missed escalations | Over-escalation |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Baseline 0 (canned reply) | 0.057 | 24.6% | 0.000 | 0.000 | 0.000 | 100.0% | 0.0% |
+| Baseline 1 (simple keywords) | 0.581 | 59.9% | 0.000 | 0.000 | 0.000 | 100.0% | 1.1% |
+| Support agent | 0.873 | 88.0% | 0.571 | 0.392 | 0.465 | 60.8% | 16.5% |
 
-### Operational Escalation & Safety Breakdown
-* **False Automation Rate**: Dropped significantly compared to baselines (which failed on 100% of high-risk cases).
-* **LLM-as-a-Judge Groundedness**: Reached **5.0/5.0** due to strict RAG grounding over verified historical Apple resolutions.
-* **Human-Judge Agreement Calibration**:
-  * **Cohen's Kappa (κ)**: `0.6271` (*Substantial Agreement*, >0.60 standard)
-  * **Pearson Correlation (r)**: `0.9284` (*Strong Linear Alignment*)
-  * **Adjacent Score Match**: `100.0%` (within ±1 point on 1–5 scale)
+**Read these numbers with care:**
+- **They are development-set scores.** The classifier's keywords were written alongside the test cases, and many match only one case. Expect lower scores on new messages.
+- **The agent misses 61% of cases that need a human**, including 2 of the 13 marked critical. It is not safe to run unsupervised.
+
+### LLM judge and human ratings: not run yet
+
+An earlier version of this README reported LLM-judge scores and human agreement (κ = 0.63, r = 0.93). Those were wrong and have been removed: the judge was a set of keyword rules, and the "human" ratings were generated from its scores plus random noise.
+
+The judge now calls a real model, and ratings come from a person:
+
+```bash
+python3 -m scripts.rate_replies --rater yourname   # rate 50 replies by hand; stop and resume any time
+python3 -m scripts.run_judge                       # 50 API calls; needs a key in .env (--delay 6 if rate limited)
+python3 run_eval.py                                # adds both to the results
+```
+
+Rate first, so the judge's scores don't influence yours. If the same model writes the replies and judges them, it may favour itself; set `JUDGE_MODEL` in `.env` to use a different one.
 
 ---
 
@@ -54,15 +66,15 @@ The agent operates in two interchangeable execution modes designed for high reli
 
 1. **Live Cloud LLM Mode (Google Gemini & OpenAI ChatGPT)**:
    - When an API key (`GEMINI_API_KEY` or `OPENAI_API_KEY`) is configured in `.env`, the agent uses **Google Gemini 2.5 Flash** or **OpenAI GPT-4o-mini** to synthesize conversational, brand-aligned customer responses.
-   - Retrieved official resolutions from the historical corpus are injected directly into the LLM system prompt as verified grounding context, preventing hallucinations and ensuring factual accuracy.
+   - Retrieved resolutions are added to the LLM prompt as context to reduce hallucinations.
    - Features multi-turn context retention across up to 6 dialogue turns for interactive troubleshooting.
    - Built with native standard-library HTTP clients (`urllib.request`) and an 8-second timeout, failing over silently to offline mode if the external API is unreachable.
 
 2. **Offline Local Deterministic Fallback Mode (Zero API Keys Required)**:
    - When no API keys are provided, the system executes locally using pure Python standard library modules.
-   - Delivers sub-millisecond responses (~0.5 ms) grounded in historical verified resolutions (`data/historical_resolutions.jsonl`).
+   - Delivers sub-millisecond responses (~0.5 ms) taken from the resolution file (`data/historical_resolutions.jsonl`).
    - Ensures deterministic, audited escalation responses for high-risk queries (battery hazards, account security, financial fraud).
-   - Guarantees 100% test and benchmark reproducibility across any environment in under 15 seconds.
+   - Gives the same results on every run. `run_eval.py` uses this mode unless you pass `--live`.
 
 For an in-depth architectural breakdown, module responsibilities, and a complete Mermaid workflow diagram, see [structure.md](structure.md).
 
@@ -74,15 +86,15 @@ For an in-depth architectural breakdown, module responsibilities, and a complete
 Hiver/
 ├── README.md                          # Quickstart (<15s reproduction guide) & project overview
 ├── structure.md                       # Full architecture documentation & Mermaid workflow diagram
-├── REPORT.md                          # Full technical report (Baselines, Failures, "What is misleading...")
+├── REPORT.md                          # Technical report: results, failures, limitations
 ├── DECISION_LOG.md                    # 12 non-obvious engineering decisions & trade-offs
 ├── run_eval.py                        # Single-command evaluation pipeline runner
 ├── interactive.py                     # Terminal CLI test console
 ├── requirements.txt                   # Optional dependencies
 ├── data/
-│   ├── historical_resolutions.jsonl   # Verified historical brand resolution knowledge base
-│   ├── golden_eval_set.jsonl          # 200 hand-curated & annotated evaluation examples
-│   ├── human_annotations_sample.jsonl # 50-example human-judge alignment study data
+│   ├── historical_resolutions.jsonl   # Resolution knowledge base written for this project
+│   ├── golden_eval_set.jsonl          # 142 written, labelled test cases
+│   ├── rating_sample.jsonl            # 50 replies for the human and the judge to score
 │   ├── evaluation_results.json        # Complete structured metrics output
 │   └── results_summary.md             # Generated benchmark markdown table
 ├── docs/
@@ -96,13 +108,17 @@ Hiver/
 │   ├── retriever.py                   # In-process BM25 hybrid knowledge retriever
 │   ├── escalation.py                  # Operational escalation engine (safety, fraud, confidence)
 │   ├── agent.py                       # SupportAgent orchestrator (Classify -> Retrieve -> Draft -> Decide)
-│   ├── baselines.py                   # Baseline 0 (Trivial Canned) and Baseline 1 (Simple Zero-Shot)
+│   ├── baselines.py                   # Baseline 0 (Trivial Canned) and Baseline 1 (simple keywords)
 │   ├── evaluator.py                   # Automated metrics (Macro F1, Precision, Recall, FAR, ROUGE)
-│   ├── judge.py                       # LLM-as-a-Judge rubric evaluator
-│   └── human_study.py                 # Inter-rater reliability (Cohen's Kappa & Pearson r)
+│   ├── judge.py                       # LLM judge (real model call, no offline fallback)
+│   ├── rule_checks.py                 # Keyword-based reply checks
+│   └── human_study.py                 # Human vs judge agreement (kappa, Pearson r)
 ├── scripts/
-│   ├── generate_data.py               # Dataset generation & augmentation pipeline
-│   └── generate_human_eval_sample.py  # Human calibration benchmark generator
+│   ├── generate_data.py               # Writes the test set
+│   ├── build_rating_sample.py         # Picks the 50 replies to rate
+│   ├── rate_replies.py                # Rate replies by hand
+│   └── run_judge.py                   # Run the LLM judge and report agreement
 └── tests/
-    └── test_agent.py                  # Unit tests covering all core components
+    ├── test_agent.py                  # Agent, retriever and escalation tests
+    └── test_evaluation.py             # Judge, agreement and dataset tests
 ```

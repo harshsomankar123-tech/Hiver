@@ -1,31 +1,31 @@
 # Golden Evaluation Set: Sampling Methodology & Annotation Guidelines
 
 ## 1. Dataset Overview
-The golden evaluation set consists of **200 hand-curated customer tweets** targeting `@AppleSupport`. It is designed to rigorously evaluate:
+The golden evaluation set consists of **142 written customer messages** for `@AppleSupport`. They were written for this project, not collected from Twitter. The set evaluates:
 1. **Intent Classification Accuracy & Calibration** across 7 distinct domain intents.
 2. **Reply Quality & Brand Voice Grounding** against historical Apple resolutions.
 3. **Escalation Decision Precision & Recall** (knowing when to answer vs. when to hand off).
 
 ## 2. Sampling Strategy
-To avoid synthetic sterility and evaluate real production edge cases, the dataset was sampled using stratified multi-tier sampling:
+Cases were written to cover every intent at three difficulty levels. Each appears once:
 
 - **Difficulty Tiers**:
-  - **Easy (103 examples / ~51%)**: Clear, single-intent inquiries with standard troubleshooting answers (e.g. "How do I turn off Clean Energy Charging?", "AirPods volume is low").
-  - **Medium (60 examples / ~30%)**: Tweets with noisy punctuation, mild colloquialisms, multi-step issues, or device/OS version ambiguities.
-  - **Hard / Ambiguous (37 examples / ~19%)**: Multi-intent overlaps (e.g. hardware thermal issue combined with legal threat), sarcastic complaints, severe safety hazards (swollen batteries, smoke), or phishing inquiries with deceptive URLs.
+  - **Easy (68 examples / ~48%)**: Clear, single-intent inquiries with standard troubleshooting answers (e.g. "How do I turn off Clean Energy Charging?", "AirPods volume is low").
+  - **Medium (46 examples / ~32%)**: Tweets with noisy punctuation, mild colloquialisms, multi-step issues, or device/OS version ambiguities.
+  - **Hard / Ambiguous (28 examples / ~20%)**: Multi-intent overlaps (e.g. hardware thermal issue combined with legal threat), sarcastic complaints, severe safety hazards (swollen batteries, smoke), or phishing inquiries with deceptive URLs.
 
 - **Class Distribution**:
-  - `HARDWARE_BATTERY`: 41 samples
-  - `SOFTWARE_UPDATE_OS`: 38 samples
-  - `ACCOUNT_ICLOUD_SECURITY`: 32 samples
-  - `BILLING_SUBSCRIPTIONS`: 26 samples
-  - `CONNECTIVITY_NETWORK`: 23 samples
-  - `DEVICE_PHYSICAL_AUDIO`: 21 samples
-  - `OUT_OF_SCOPE_FEEDBACK`: 19 samples
+  - `HARDWARE_BATTERY`: 35 samples
+  - `SOFTWARE_UPDATE_OS`: 25 samples
+  - `ACCOUNT_ICLOUD_SECURITY`: 20 samples
+  - `BILLING_SUBSCRIPTIONS`: 17 samples
+  - `CONNECTIVITY_NETWORK`: 15 samples
+  - `DEVICE_PHYSICAL_AUDIO`: 15 samples
+  - `OUT_OF_SCOPE_FEEDBACK`: 15 samples
 
 - **Escalation Distribution**:
-  - `AUTO_HANDLE`: 131 samples (65.5%)
-  - `ESCALATE`: 69 samples (34.5%)
+  - `AUTO_HANDLE`: 91 samples (64.1%)
+  - `ESCALATE`: 51 samples (35.9%)
 
 ---
 
@@ -55,9 +55,6 @@ An example **MUST be auto-handled (`should_escalate: false`)** if:
 
 ---
 
-## 4. Human Reference Replies
-Each example includes a human-curated gold standard reply that follows Apple's real Twitter support style:
-- Empathetic acknowledgment of the issue.
-- Concise, actionable initial diagnostic question or troubleshooting step within the 280-character limit.
-- Verified official Apple link (`apple.co/*` or official portal).
-- Request for DM when private serial numbers or account details are required.
+## 4. Reference Replies
+
+`reference_reply` is a template chosen by escalation label, not a human-written answer. Do not use it to judge reply quality.

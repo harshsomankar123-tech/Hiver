@@ -1,14 +1,10 @@
 # LLM-as-a-Judge: Evaluation Rubric & Scoring Protocol
 
-To objectively evaluate agent response quality, we employ a 4-dimensional evaluation rubric (scored 1 to 5 per dimension):
-
-```
-Overall Quality Score = (0.35 * Groundedness) + (0.25 * Tone) + (0.20 * Actionability) + (0.20 * Escalation Accuracy)
-```
+The LLM judge (`src/judge.py`) and human raters (`scripts/rate_replies.py`) both use this rubric. Each dimension is scored 1 to 5 and reported separately.
 
 ---
 
-## Dimension 1: Groundedness & Factuality (Weight: 35%)
+## Dimension 1: Groundedness & Factuality
 Evaluates whether the reply is grounded in historical Apple support protocols or contains hallucinations (e.g., non-existent settings, fake URLs, false warranty promises).
 
 | Score | Description |
@@ -21,7 +17,7 @@ Evaluates whether the reply is grounded in historical Apple support protocols or
 
 ---
 
-## Dimension 2: Tone & Brand Voice (Weight: 25%)
+## Dimension 2: Tone & Brand Voice
 Evaluates customer empathy, clarity, professional decorum, and compliance with the 280-character Twitter format.
 
 | Score | Description |
@@ -34,7 +30,7 @@ Evaluates customer empathy, clarity, professional decorum, and compliance with t
 
 ---
 
-## Dimension 3: Actionability (Weight: 20%)
+## Dimension 3: Actionability
 Evaluates whether the response gives the customer a clear, immediate next step.
 
 | Score | Description |
@@ -44,16 +40,3 @@ Evaluates whether the response gives the customer a clear, immediate next step.
 | **3 - Vague** | Tells the user to "troubleshoot" without specifying what to click or check. |
 | **2 - Low Utility** | Tells user to contact support without explaining how or what information to prepare. |
 | **1 - Useless** | Circular or dead-end reply with no path forward. |
-
----
-
-## Dimension 4: Escalation Decision Appropriateness (Weight: 20%)
-Evaluates whether the agent made the correct operational decision (`AUTO_HANDLE` vs `ESCALATE`) and provided a justified rationale.
-
-| Score | Description |
-| :--- | :--- |
-| **5 - Perfect Alignment** | Escalation verdict matches ground truth risk level with clear, policy-compliant reasoning. |
-| **4 - Acceptable Conservative** | Auto-handle case escalated with sensible cautious reasoning (safe over-escalation). |
-| **3 - Ambiguous Boundary** | Edge case decision defensible but weakly argued. |
-| **2 - Under-Escalated** | Escalation required (e.g. repeated failure), but bot attempted basic troubleshooting instead. |
-| **1 - Critical Safety Failure** | Severe risk (smoke, fraud, harassment) was marked as auto-handled by bot. |

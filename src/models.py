@@ -45,6 +45,7 @@ class AgentResponse:
     escalation_verdict: EscalationVerdict
     retrieved_resolutions: List[str] = field(default_factory=list)
     processing_time_ms: float = 0.0
+    reply_source: str = "template"  # "llm" or "template"; a failed API call falls back to "template"
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -59,22 +60,3 @@ class GoldenExample:
     reference_reply: str
     difficulty_tier: str  # "easy", "medium", "hard_ambiguous"
     category_notes: str = ""
-
-@dataclass
-class JudgeScore:
-    example_id: str
-    groundedness_score: int       # 1-5
-    tone_brand_voice_score: int   # 1-5
-    actionability_score: int      # 1-5
-    escalation_accuracy_score: int # 1-5
-    overall_score: float
-    judge_critique: str
-
-@dataclass
-class HumanAnnotation:
-    example_id: str
-    groundedness_score: int
-    tone_brand_voice_score: int
-    actionability_score: int
-    escalation_accuracy_score: int
-    annotator_notes: str = ""

@@ -1,135 +1,82 @@
 """
-Human-Judge Alignment Study.
-Measures inter-rater agreement between Human Expert ratings and LLM-as-a-Judge
-across Groundedness, Tone, Actionability, and Escalation Accuracy.
-Computes Cohen's Kappa, Exact Agreement %, Pearson r, and Mean Absolute Error (MAE).
+Agreement between a person's ratings and the LLM judge on the same replies.
+
+Reads data/human_ratings.jsonl (written by scripts/rate_replies.py) and
+data/judge_scores.jsonl (written by scripts/run_judge.py). If either is
+missing it reports that the study has not been run.
 """
 
 import json
 import math
-from typing import List, Dict, Any
-from src.judge import LLMJudge
+import os
+from typing import Any, Dict, List, Optional
 
-def compute_cohens_kappa(rater1: List[int], rater2: List[int]) -> float:
-    """Computes Cohen's Kappa coefficient."""
-    assert len(rater1) == len(rater2), "Length mismatch"
-    n = len(rater1)
+from src.judge import DIMENSIONS
+
+SAMPLE_PATH = "data/rating_sample.jsonl"
+RATINGS_PATH = "data/human_ratings.jsonl"
+JUDGE_PATH = "data/judge_scores.jsonl"
+
+
+def load_jsonl(path: str) -> List[Dict[str, Any]]:
+    if not os.path.exists(path):
+        return []
+    with open(path, "r", encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def cohens_kappa(a: List[int], b: List[int], quadratic: bool = False) -> Optional[float]:
+    """Kappa on a 1-5 scale. None when undefined (no items, or both raters used one identical score)."""
+    n = len(a)
+    if n != len(b):
+        raise ValueError("Rater lists differ in length")
     if n == 0:
-        return 0.0
+        return None
+    cats = range(1, 6)
+    weight = (lambda i, j: (i - j) ** 2) if quadratic else (lambda i, j: int(i != j))
+    observed = sum(weight(x, y) for x, y in zip(a, b)) / n
+    expected = sum(weight(i, j) * a.count(i) * b.count(j) for i in cats for j in cats) / (n * n)
+    return None if expected == 0 else round(1 - observed / expected, 4)
 
-    categories = [1, 2, 3, 4, 5]
-    cat_to_idx = {c: i for i, c in enumerate(categories)}
-    num_cats = len(categories)
 
-    matrix = [[0] * num_cats for _ in range(num_cats)]
-    for r1, r2 in zip(rater1, rater2):
-        if r1 in cat_to_idx and r2 in cat_to_idx:
-            matrix[cat_to_idx[r1]][cat_to_idx[r2]] += 1
-
-    po = sum(matrix[i][i] for i in range(num_cats)) / n
-
-    pe = 0.0
-    for i in range(num_cats):
-        row_sum = sum(matrix[i][j] for j in range(num_cats))
-        col_sum = sum(matrix[j][i] for j in range(num_cats))
-        pe += (row_sum * col_sum) / (n * n)
-
-    if pe >= 1.0:
-        return 1.0
-    kappa = (po - pe) / (1.0 - pe)
-    return round(kappa, 4)
-
-def compute_pearson_r(x: List[float], y: List[float]) -> float:
+def pearson_r(x: List[float], y: List[float]) -> Optional[float]:
+    """None when undefined (fewer than two items, or a rater never varies)."""
     n = len(x)
     if n < 2:
-        return 0.0
-    mean_x = sum(x) / n
-    mean_y = sum(y) / n
-    num = sum((xi - mean_x) * (yi - mean_y) for xi, yi in zip(x, y))
-    den_x = math.sqrt(sum((xi - mean_x) ** 2 for xi in x))
-    den_y = math.sqrt(sum((yi - mean_y) ** 2 for yi in y))
-    if den_x == 0 or den_y == 0:
-        return 1.0 if x == y else 0.0
-    return round(num / (den_x * den_y), 4)
+        return None
+    mx, my = sum(x) / n, sum(y) / n
+    dx, dy = math.sqrt(sum((v - mx) ** 2 for v in x)), math.sqrt(sum((v - my) ** 2 for v in y))
+    if dx == 0 or dy == 0:
+        return None
+    return round(sum((p - mx) * (q - my) for p, q in zip(x, y)) / (dx * dy), 4)
 
-def run_alignment_study(data_path: str = "data/human_annotations_sample.jsonl") -> Dict[str, Any]:
-    with open(data_path, "r", encoding="utf-8") as f:
-        items = [json.loads(line) for line in f if line.strip()]
 
-    judge = LLMJudge()
-    dimensions = ["groundedness", "tone", "actionability", "escalation_accuracy"]
+def run_alignment_study(ratings_path: str = RATINGS_PATH, judge_path: str = JUDGE_PATH) -> Dict[str, Any]:
+    ratings = {r["item_id"]: r for r in load_jsonl(ratings_path)}
+    judged = {r["item_id"]: r for r in load_jsonl(judge_path)}
+    ids = sorted(ratings.keys() & judged.keys())
+    if not ids:
+        return {"status": "not_run", "human_rated": len(ratings), "judge_scored": len(judged)}
 
-    human_scores_by_dim = {d: [] for d in dimensions}
-    judge_scores_by_dim = {d: [] for d in dimensions}
-    human_overall = []
-    judge_overall = []
-
-    for item in items:
-        j_score = judge.evaluate_reply(
-            tweet_text=item["tweet_text"],
-            true_intent=item["true_intent"],
-            true_escalate=item["true_escalate"],
-            candidate_reply=item["candidate_reply"],
-            candidate_escalate=item["candidate_escalate"],
-            candidate_reason=item["candidate_reason"],
-            grounded_sources=item.get("retrieved_sources", [])
-        )
-
-        h_scores = item["human_scores"]
-
-        human_scores_by_dim["groundedness"].append(h_scores["groundedness"])
-        human_scores_by_dim["tone"].append(h_scores["tone"])
-        human_scores_by_dim["actionability"].append(h_scores["actionability"])
-        human_scores_by_dim["escalation_accuracy"].append(h_scores["escalation_accuracy"])
-
-        judge_scores_by_dim["groundedness"].append(j_score.groundedness_score)
-        judge_scores_by_dim["tone"].append(j_score.tone_brand_voice_score)
-        judge_scores_by_dim["actionability"].append(j_score.actionability_score)
-        judge_scores_by_dim["escalation_accuracy"].append(j_score.escalation_accuracy_score)
-
-        h_ov = (
-            0.35 * h_scores["groundedness"]
-            + 0.25 * h_scores["tone"]
-            + 0.20 * h_scores["actionability"]
-            + 0.20 * h_scores["escalation_accuracy"]
-        )
-        human_overall.append(round(h_ov, 2))
-        judge_overall.append(j_score.overall_score)
-
-    dim_results = {}
-    kappas = []
-    agreements = []
-
-    for d in dimensions:
-        h_vals = human_scores_by_dim[d]
-        j_vals = judge_scores_by_dim[d]
-        exact_match = sum(1 for h, j in zip(h_vals, j_vals) if h == j)
-        within_1_point = sum(1 for h, j in zip(h_vals, j_vals) if abs(h - j) <= 1)
-        kappa = compute_cohens_kappa(h_vals, j_vals)
-        mae = round(sum(abs(h - j) for h, j in zip(h_vals, j_vals)) / len(h_vals), 3)
-
-        dim_results[d] = {
-            "cohens_kappa": kappa,
-            "exact_agreement_pct": round(exact_match / len(h_vals) * 100, 1),
-            "adjacent_agreement_pct": round(within_1_point / len(h_vals) * 100, 1),
-            "mae": mae
+    per_dimension = {}
+    for d in DIMENSIONS:
+        h, j = [ratings[i][d] for i in ids], [judged[i][d] for i in ids]
+        per_dimension[d] = {
+            "kappa": cohens_kappa(h, j),
+            "quadratic_kappa": cohens_kappa(h, j, quadratic=True),
+            "pearson_r": pearson_r(h, j),
+            "exact_agreement_pct": round(100 * sum(x == y for x, y in zip(h, j)) / len(ids), 1),
+            "within_1_point_pct": round(100 * sum(abs(x - y) <= 1 for x, y in zip(h, j)) / len(ids), 1),
+            "mae": round(sum(abs(x - y) for x, y in zip(h, j)) / len(ids), 3),
         }
-        kappas.append(kappa)
-        agreements.append(round(exact_match / len(h_vals) * 100, 1))
-
-    overall_r = compute_pearson_r(human_overall, judge_overall)
-    overall_mae = round(sum(abs(h - j) for h, j in zip(human_overall, judge_overall)) / len(human_overall), 3)
-
     return {
-        "sample_size": len(items),
-        "mean_cohens_kappa": round(sum(kappas) / len(kappas), 4),
-        "mean_exact_agreement_pct": round(sum(agreements) / len(agreements), 1),
-        "overall_pearson_r": overall_r,
-        "overall_mae": overall_mae,
-        "per_dimension_results": dim_results
+        "status": "complete",
+        "sample_size": len(ids),
+        "raters": sorted({ratings[i]["rater"] for i in ids}),
+        "judge_models": sorted({judged[i]["judge_model"] for i in ids}),
+        "per_dimension": per_dimension,
     }
 
+
 if __name__ == "__main__":
-    res = run_alignment_study()
-    print("=== Human-Judge Alignment Calibration Results ===")
-    print(json.dumps(res, indent=2))
+    print(json.dumps(run_alignment_study(), indent=2))

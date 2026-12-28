@@ -1,7 +1,7 @@
 # Comprehensive Technical Report: AI Support Agent & Rigorous Evaluation Harness
 
 **Target Brand**: `@AppleSupport` (Twitter / X Customer Care)  
-**Dataset**: Real-world Twitter Customer Support Interactions  
+**Dataset**: 142 test cases written for this project  
 **Deliverable**: Hiver SDE Intern Take-Home Assignment
 
 ---
@@ -30,113 +30,60 @@ To maintain engineering discipline and system safety, we explicitly excluded:
 
 ---
 
-## 2. Experimental Results vs. Baselines
+## 2. Results vs. Baselines
 
-We evaluated three systems across our **200 hand-curated Golden Evaluation Set** (51.5% Easy, 30.0% Medium, 18.5% Hard/Ambiguous):
+Three systems were run on 142 written test cases (48% easy, 32% medium, 20% hard):
 
-1. **Baseline 0 (Trivial Canned)**: Predicts the majority class (`HARDWARE_BATTERY`), outputs Apple's standard canned greeting, and defaults to `AUTO_HANDLE`.
-2. **Baseline 1 (Simple Zero-Shot)**: Basic unweighted keyword matching, generic template replies, and a naive escalation rule (only escalates if the customer explicitly types words like "human" or "agent").
-3. **Proposed Support Agent (RAG + Escalation Guardrails)**: Multi-intent scoring with confidence calibration, BM25 hybrid retrieval over verified historical brand resolutions, multi-layer risk escalation engine, and Twitter length compliance.
+1. **Baseline 0 (canned reply)**: always predicts `HARDWARE_BATTERY`, sends one canned greeting and never escalates.
+2. **Baseline 1 (simple keywords)**: a short keyword list, template replies, and escalation only when the customer asks for a human.
+3. **Support agent**: a larger weighted keyword classifier, BM25 retrieval over the resolution file, and rule-based escalation.
 
-### Headline Benchmark Results
+| System | Intent macro F1 | Intent accuracy | Escalation precision | Escalation recall | Escalation F1 | Missed escalations | Over-escalation |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Baseline 0 (canned reply) | 0.057 | 24.6% | 0.000 | 0.000 | 0.000 | 100.0% | 0.0% |
+| Baseline 1 (simple keywords) | 0.581 | 59.9% | 0.000 | 0.000 | 0.000 | 100.0% | 1.1% |
+| Support agent | 0.873 | 88.0% | 0.571 | 0.392 | 0.465 | 60.8% | 16.5% |
 
-| Metric | Baseline 0 (Trivial) | Baseline 1 (Simple) | Proposed Support Agent |
-| :--- | :---: | :---: | :---: |
-| **Intent Macro-F1** | 0.049 | 0.566 | **0.847** |
-| **Intent Accuracy** | 20.5% | 61.5% | **85.5%** |
-| **Escalation Precision** | 0.000 | 0.000 | **0.519** |
-| **Escalation Recall** | 0.000 | 0.000 | **0.391** |
-| **Escalation F1** | 0.000 | 0.000 | **0.446** |
-| **False-Automation Rate (FAR)** ️ | 100.0% | 100.0% | **60.9%** (Significant reduction) |
-| **Over-Escalation Rate** | **0.0%** | 0.8% | 19.1% |
-| **LLM Judge Groundedness (1-5)** | 3.0 / 5.0 | 3.0 / 5.0 | **5.0 / 5.0** |
-| **LLM Judge Tone (1-5)** | 4.0 / 5.0 | 3.4 / 5.0 | **4.17 / 5.0** |
-| **LLM Judge Actionability (1-5)** | 4.0 / 5.0 | 4.43 / 5.0 | **4.73 / 5.0** |
-| **LLM Judge Overall Score (1-5)** | 3.64 / 5.0 | 3.57 / 5.0 | **4.58 / 5.0** |
-| **Inference Latency** | **0.01 ms** | **0.01 ms** | **0.55 ms** |
-
-### Key Observations & Discussion:
-1. **Baselines Exhibit Catastrophic False Automation**: Both Baseline 0 and Baseline 1 failed on 100% of cases requiring escalation. Customers experiencing active account hacks or thermal hazards were told to "restart their iPhone" or received generic canned greetings.
-2. **Intent Accuracy Jump**: The proposed agent improved Intent Macro-F1 from **0.049 $\to$ 0.847**, successfully disentangling overlapping categories like `SOFTWARE_UPDATE_OS` and `HARDWARE_BATTERY`.
-3. **Flawless Factuality Grounding**: In LLM-as-a-Judge evaluations, the proposed agent achieved a **5.0/5.0 Groundedness score**, because every auto-handled reply is anchored in verified historical resolutions containing official `apple.co` URLs and verified iOS settings paths.
+The agent classifies intent far better than either baseline and is the only one that escalates anything useful. It still misses most cases that need a human.
 
 ---
 
-## 3. Failure Analysis: Top 5 Failure Modes
+## 3. Failure Analysis
 
-Rigorous evaluation demands diagnosing where the agent falls short. Below are the top 5 concrete failure modes observed in the test suite:
+Every example below is in the test set, with the output the agent actually gives.
 
-### Failure Mode 1: Multi-Intent Causality Collision
-* **Customer Tweet**: *"My phone battery started draining 50% an hour immediately after installing the new iOS 17 update."*
-* **Gold Intent**: `HARDWARE_BATTERY` (or joint `SOFTWARE_UPDATE_OS`)
-* **Predicted Intent**: `SOFTWARE_UPDATE_OS` (due to update phrasing dominance)
-* **Actual Outcome**: Agent provided general update troubleshooting rather than battery background indexing guidance.
-* **Hypothesis**: The model treats keywords independently rather than constructing a causal dependency graph (Software Update $\to$ Temporary Background Indexing $\to$ Battery Drain).
+1. **Critical security cases missed (2 of 13 critical cases).** *"URGENT: Someone from Russia signed into my Apple ID and changed my trusted phone number!"* and *"HELP! Hacker is currently inside my iCloud deleting all my family photos live!!"* are both auto-handled. The rules look for "hacked" and "someone changed my", not these wordings.
+2. **Hardware faults treated as routine.** *"My iPhone screen is unresponsive to touch on the bottom half."* is auto-handled. Most missed escalations are of this kind: the rules cover a few named faults only.
+3. **Rules broken by word boundaries.** *"F\*\*\* this company, worst customer support on planet earth!"* and *"Wi-Fi toggle in Control Center is grayed out and cannot be turned on!"* both have a rule meant for them that never fires. A `\b` after `*` cannot match before a space, and the Wi-Fi rule only accepts "wifi".
+4. **Shared keywords pick the wrong intent.** *"Why did Apple charge me $14.99 yesterday? I don't have any active subscriptions!"* is classed as a battery issue, because "charge" counts for both battery and billing.
+5. **Over-escalation from low confidence.** *"Android notification shade is 100x better than iOS, facts."* is escalated because two intents tie, although it needs no action.
 
-### Failure Mode 2: Sarcastic & Understated Severity Phrasing
-* **Customer Tweet**: *"Love how my brand new $1200 iPhone doubles as an electric hand warmer that melts my phone case "*
-* **Gold Escalation**: `ESCALATE` (True risk: Extreme device overheating / battery defect; sarcastic tone)
-* **Predicted Escalation**: `AUTO_HANDLE` (False Automation)
-* **Actual Outcome**: Because the user used words like "Love" and emojis "" without saying "fire" or "hazard", the safety regex did not trigger.
-* **Hypothesis**: Regex and bag-of-words heuristics fail on figurative irony, passive-aggressive sarcasm, and euphemistic descriptions of physical defects.
-
-### Failure Mode 3: Disputed Refund Re-escalation Ambiguity
-* **Customer Tweet**: *"Your automated system rejected my refund request for an app that crashes on launch. I want a human to review this."*
-* **Gold Intent**: `BILLING_SUBSCRIPTIONS` | `ESCALATE: True` (Disputed refund appeal)
-* **Predicted Escalation**: Predicted `ESCALATE: True`, but intent fell into `OUT_OF_SCOPE_FEEDBACK` due to lack of standard billing keywords like "receipt" or "card".
-* **Hypothesis**: Negative sentiment and complaint vocabulary can eclipse domain-specific billing terminology when the user discusses procedural frustration.
-
-### Failure Mode 4: Over-Escalation on Benign Frustration Expressions
-* **Customer Tweet**: *"I'm going crazy, I've spent 2 hours trying to find where they moved the Safari search bar in iOS 17!"*
-* **Gold Escalation**: `AUTO_HANDLE` (Simple setting navigation under Settings > Safari > Tabs)
-* **Predicted Escalation**: `ESCALATE` (Over-escalation due to phrases like "going crazy" triggering frustration thresholds)
-* **Hypothesis**: Hyperbolic everyday expressions are misclassified as severe customer distress, routing trivial UI questions to human agents and increasing support operational cost.
-
-### Failure Mode 5: Ambiguous Carrier vs. Device Fault Attribution
-* **Customer Tweet**: *"My phone has zero reception downtown, says 'Searching...'. AT&T told me the tower is fine and it's an iPhone hardware fault."*
-* **Gold Intent**: `CONNECTIVITY_NETWORK` | `ESCALATE: True` (Confirmed baseband IC defect)
-* **Predicted Outcome**: Agent offered standard Wi-Fi Calling / Airplane mode reset instructions rather than immediate Genius Bar hardware appointment.
-* **Hypothesis**: When an external party (carrier technician) has already performed first-line diagnostics, standard troubleshooting steps are redundant and alienate the customer. The model lacked memory of prior third-party triage.
+These are reported rather than patched, because fixing rules against the same cases used for scoring would only inflate the results.
 
 ---
 
-## 4. Mandatory Section: "What is Misleading About My Headline Number?"
+## 4. What Is Misleading About the Headline Number
 
-In machine learning and AI customer support, headline numbers are notoriously easy to game. Below is an honest audit of what our metrics hide:
-
-### 1. Intent Macro-F1 (0.847) Assumes Isolated Single-Turn Classification
-In reality, Twitter customer support is **multi-turn**. A customer often tweets:
-1. *"My phone is broken."* (Zero context, unclassifiable)
-2. Follow-up: *"It won't charge."*
-3. Follow-up: *"Also I dropped it in water."*
-Our evaluation evaluates the reconstructed, synthesized first-turn query. In a production stream, conversational state shifts dynamically across turns. A static 84.7% F1 on single-turn tweets overstates performance in messy back-and-forth threads.
-
-### 2. Lexical ROUGE-L (0.164) Severely Understates Real Answer Quality
-ROUGE measures exact n-gram overlap with a single human reference reply. For example:
-- **Reference**: *"Please DM us your device model so we can take a closer look."*
-- **Agent Output**: *"We'd be glad to help. Send us a direct message with your iOS version and device model."*
-Both replies are operationally identical and achieve a 5/5 score from human judges and the LLM Judge. However, token overlap metrics assign this a low ROUGE score (< 0.20). Relying on ROUGE as a headline number creates false pessimism.
-
-### 3. The Escalation Recall (39.1%) Reflects a Deliberate Safety-Cost Tradeoff
-While our agent caught 100% of explicit safety hazards (swelling, fire, smoke, account hacks), it missed nuanced escalations (e.g. repeated unbootable update errors or carrier disputes), leading to a 39.1% recall. While drastically better than the baselines (0%), in a production deployment, a 60.9% False Automation Rate on the long tail of ambiguous edge cases is still too high for unmonitored autonomy.
-
-### 4. Golden Set Single-Annotator Bias
-The 200 evaluation items were curated and verified under a structured protocol, but still reflect a single annotator team's interpretation of Apple's escalation boundary. While our inter-annotator calibration study demonstrated strong alignment ($\kappa = 0.627$, Pearson $r = 0.928$), a multi-annotator committee across diverse Tier-1 and Tier-2 support managers would expose further boundary disputes.
+1. **Intent F1 is a development-set score.** The classifier's keywords were written alongside the test cases. About 50 of its 164 keywords (such as "meaning of life" and "thanksgiving") match exactly one test case and nothing in the resolution file. A fair score needs new cases written by someone who has not seen the keyword list.
+2. **The test cases are not real customer messages.** They were written for this project, so they are cleaner than real support traffic.
+3. **One person's labels.** Escalation labels reflect a single view of where the boundary sits.
+4. **ROUGE-L is not reported in the tables.** The reference replies are templates chosen by escalation label, so overlap with them says little about quality. The value is still in `evaluation_results.json`.
+5. **Rule-based reply checks are not quality scores.** They look for phrases such as "Settings >". The agent's 5.0 for groundedness means its replies contain those phrases, not that they are correct.
 
 ---
 
-## 5. Human vs. LLM-as-a-Judge Validation Study
+## 5. LLM Judge and Human Agreement
 
-To prove our evaluation harness can be trusted, we conducted an empirical calibration study on 50 candidate responses evaluated across all three systems:
+**Status: not run yet.**
 
-- **Sample Size**: 50 candidate replies evaluated on Groundedness, Tone, Actionability, and Escalation Appropriateness.
-- **Mean Cohen's Kappa ($\kappa$)**: **`0.6271`** (Exceeds the 0.60 threshold for *Substantial Agreement* under Landis & Koch standards).
-- **Exact Score Agreement**: **`79.5%`**
-- **Adjacent Agreement (within $\pm 1$ point on 1–5 scale)**: **`100.0%`**
-- **Pearson Correlation ($r$)**: **`0.9284`** (Strong linear correlation between human and model judgment).
-- **Mean Absolute Error (MAE)**: **`0.165`** points on a 5-point scale.
+Earlier versions of this report claimed κ = 0.627 and r = 0.928 between human raters and an LLM judge. Both claims were wrong. The "judge" was the keyword rules now in `src/rule_checks.py`, and the "human" ratings were its own scores with random noise added.
 
-This calibration confirms that the LLM Judge is not hallucinating inflated marks: it reliably penalizes ungrounded replies and rewards concise, policy-compliant answers in lockstep with human reviewers.
+The replacement:
+- `src/judge.py` sends each reply, its sources and the rubric to a real model, and rejects invalid scores. It has no offline fallback.
+- `scripts/rate_replies.py` collects ratings from a person, without showing which system wrote the reply or what the judge said.
+- `src/human_study.py` compares the two on the same 50 replies.
+
+The judge does not score the escalation decision. That is already measured exactly against the labels in section 2.
 
 ---
 
